@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CS77 • Dashboard Klerk & Tutup Kasir</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <!-- Header CS77 -->
+  <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center justify-between sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-lg shadow-emerald-500/20">CS77</div>
+      <div>
+        <h1 class="font-bold text-sm sm:text-base leading-tight">Dashboard Klerk & Tutup Kasir</h1>
+        <p id="storeInfo" class="text-[11px] text-slate-400">Rekap Setoran Harian Per Kasir & Shift • POS SQL</p>
+      </div>
+    </div>
+    <div id="clock" class="text-xs font-mono text-emerald-400 bg-slate-800/90 px-3 py-1.5 rounded-lg border border-slate-700">--:--:--</div>
+  </header>
+
+  <main class="max-w-7xl mx-auto p-4 space-y-4">
+    <!-- Upload & Export Bar -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+      <label class="flex-1 flex items-center gap-3 px-4 py-3 rounded-xl border-2 border-dashed border-slate-700 hover:border-emerald-500 cursor-pointer bg-slate-950/60 transition">
+        <span class="px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0">Pilih File .SQL</span>
+        <span id="fileName" class="text-xs text-slate-300 truncate">Pilih dump SQL kasir (mis. db_kasir_AM024_*.sql)</span>
+        <input id="sqlInput" type="file" accept=".sql,.txt" class="hidden" />
+      </label>
+
+      <div class="flex flex-wrap gap-2">
+        <button id="btnExportXlsx" disabled class="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 font-bold text-xs text-white shadow transition">
+          Export Excel Klerk (.xlsx)
+        </button>
+        <button id="btnPrint" disabled onclick="window.print()" class="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 font-bold text-xs text-slate-200 border border-slate-700 transition">
+          Cetak BA Klerk
+        </button>
+      </div>
+    </section>
+
+    <!-- Filter & Mode Rumus -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div>
+        <label class="block text-[11px] text-slate-400 mb-1">Tanggal Mulai</label>
+        <input id="dateFrom" type="date" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-emerald-500" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-slate-400 mb-1">Tanggal Akhir</label>
+        <input id="dateTo" type="date" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-emerald-500" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-slate-400 mb-1">Filter Kasir (kd_kasir)</label>
+        <select id="kasirFilter" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-emerald-500">
+          <option value="">Semua Kasir</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-slate-400 mb-1">Filter Shift</label>
+        <select id="shiftFilter" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-emerald-500">
+          <option value="">Semua Shift</option>
+          <option value="Shift 1 (Pagi)">Shift 1 (06:00 - 14:00)</option>
+          <option value="Shift 2 (Siang)">Shift 2 (14:00 - 22:00)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-slate-400 mb-1">Perlakuan Donasi di Rumus</label>
+        <select id="donasiMode" class="w-full bg-slate-950 border border-emerald-700/70 text-emerald-300 rounded-lg px-3 py-2 text-xs font-semibold focus:outline-none focus:border-emerald-500">
+          <option value="minus">- Donasi (Sesuai Rumus Klerk)</option>
+          <option value="plus">+ Donasi (Uang Laci Fisik)</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Formula Banner -->
+    <div class="bg-slate-900/70 border border-slate-800 rounded-xl px-4 py-2.5 text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <span class="font-bold text-emerald-400">Rumus Aktif:</span>
+        <span id="formulaText" class="font-mono">Total Setoran = Transaksi Net (jum - disc) − Hemat Special − Voucher − Non Tunai − Cash Out − Donasi</span>
+      </div>
+      <span id="summaryRangeLabel" class="text-slate-400">Menunggu file SQL...</span>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-6 gap-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-[11px] text-slate-400">Transaksi Net</div>
+        <div id="kpiNet" class="text-base sm:text-lg font-extrabold text-white mt-1 font-mono">Rp 0</div>
+        <div id="kpiStruk" class="text-[10px] text-slate-500 mt-0.5">0 struk</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-[11px] text-slate-400">Hemat Special</div>
+        <div id="kpiHemat" class="text-base sm:text-lg font-extrabold text-amber-400 mt-1 font-mono">Rp 0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-[11px] text-slate-400">Non Tunai (Card/QRIS)</div>
+        <div id="kpiNonTunai" class="text-base sm:text-lg font-extrabold text-sky-400 mt-1 font-mono">Rp 0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-[11px] text-slate-400">Voucher & Cash Out</div>
+        <div id="kpiVoucherOut" class="text-base sm:text-lg font-extrabold text-purple-400 mt-1 font-mono">Rp 0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-[11px] text-slate-400">Total Donasi</div>
+        <div id="kpiDonasi" class="text-base sm:text-lg font-extrabold text-pink-400 mt-1 font-mono">Rp 0</div>
+      </div>
+      <div class="bg-emerald-950/60 border border-emerald-700/60 rounded-xl p-3.5">
+        <div class="text-[11px] text-emerald-300 font-semibold">TOTAL SETORAN KASIR</div>
+        <div id="kpiSetoran" class="text-base sm:text-lg font-black text-emerald-400 mt-1 font-mono">Rp 0</div>
+        <div id="kpiFisikDiff" class="text-[10px] text-emerald-300/80 mt-0.5">Laci Fisik: Rp 0</div>
+      </div>
+    </section>
+
+    <!-- Ringkasan Per Kasir (Leaderboard Setoran) -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xs sm:text-sm font-bold text-slate-200 uppercase tracking-wider">Rekap Total Setoran Per Kasir (Periode Terpilih)</h2>
+        <span class="text-[11px] text-slate-400">Akumulasi seluruh shift</span>
+      </div>
+      <div id="kasirCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div class="text-xs text-slate-500 col-span-full py-4 text-center">Belum ada data kasir dimuat.</div>
+      </div>
+    </section>
+
+    <!-- Tabel Utama Klerk Harian Per Tanggal & Per Kasir -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs sm:text-sm font-bold text-white">Rincian Setoran Klerk Harian (Per Tanggal × Kode Kasir)</h2>
+          <p class="text-[11px] text-slate-400">Klik baris untuk melihat rincian nomor faktur & transaksi kasir pada tanggal tersebut</p>
+        </div>
+        <span id="rowCountBadge" class="text-[11px] bg-slate-800 px-2.5 py-1 rounded-lg text-slate-300">0 baris klerk</span>
+      </div>
+
+      <div class="overflow-x-auto max-h-[60vh]">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-800 text-slate-200 sticky top-0 z-10">
+            <tr>
+              <th class="p-2.5 border-b border-slate-700">Tanggal</th>
+              <th class="p-2.5 border-b border-slate-700">Shift</th>
+              <th class="p-2.5 border-b border-slate-700">Kd Kasir</th>
+              <th class="p-2.5 border-b border-slate-700">Nama Kasir</th>
+              <th class="p-2.5 border-b border-slate-700 text-center">Struk</th>
+              <th class="p-2.5 border-b border-slate-700 text-right">Transaksi Net</th>
+              <th class="p-2.5 border-b border-slate-700 text-right">Hemat Special</th>
+              <th class="p-2.5 border-b border-slate-700 text-right">Voucher</th>
+              <th class="p-2.5 border-b border-slate-700 text-right">Non Tunai</th>
+              <th class="p-2.5 border-b border-slate-700 text-right">Cash Out</th>
+              <th class="p-2.5 border-b border-slate-700 text-right">Donasi</th>
+              <th class="p-2.5 border-b border-slate-700 text-right bg-emerald-950/70 text-emerald-300">Total Setoran</th>
+              <th class="p-2.5 border-b border-slate-700 text-center">Closing</th>
+            </tr>
+          </thead>
+          <tbody id="klerkBody" class="divide-y divide-slate-800/80">
+            <tr><td colspan="13" class="p-8 text-center text-slate-500">Silakan pilih file SQL untuk menghitung setoran klerk kasir.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Detail Transaksi Per Kasir & Tanggal -->
+  <div id="detailModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 bg-slate-800 border-b border-slate-700 flex items-center justify-between">
+        <div>
+          <h3 id="modalTitle" class="font-bold text-sm text-white">Detail Transaksi Kasir</h3>
+          <p id="modalSub" class="text-[11px] text-slate-400">-</p>
+        </div>
+        <button id="closeModal" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold">Tutup</button>
+      </div>
+      <div class="overflow-auto p-3">
+        <table class="w-full text-left border-collapse text-[11px]">
+          <thead class="bg-slate-800/90 text-slate-300 sticky top-0">
+            <tr>
+              <th class="p-2">No Faktur</th>
+              <th class="p-2">Jam</th>
+              <th class="p-2 text-right">Trx Net</th>
+              <th class="p-2 text-right">Hemat</th>
+              <th class="p-2 text-right">Voucher</th>
+              <th class="p-2 text-right">Non Tunai</th>
+              <th class="p-2 text-right">Cash Out</th>
+              <th class="p-2 text-right">Donasi</th>
+              <th class="p-2 text-right text-emerald-400">Setoran Struk</th>
+            </tr>
+          </thead>
+          <tbody id="modalBody" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let dailyClerkRows = [];
+    let filteredClerkRows = [];
+    let txByKey = {};
+
+    setInterval(() => {
+      document.getElementById('clock').textContent = new Date().toLocaleTimeString('id-ID', { hour12: false });
+    }, 1000);
+
+    const clean = (v) => (!v || v === '\\N' || v.trim() === '') ? '' : v.trim();
+    const num = (v) => {
+      const n = parseFloat(clean(v));
+      return Number.isFinite(n) ? n : 0;
+    };
+    const rp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+
+    function extractCopy(sqlText, tableName) {
+      const re = new RegExp(`COPY (?:public\\.)?${tableName}\\s*\\(([^)]+)\\)\\s*FROM stdin;\\r?\\n([\\s\\S]*?)\\r?\\n\\\\\\.`, 'm');
+      const m = sqlText.match(re);
+      if (!m) return [];
+      const cols = m[1].split(',').map(c => c.trim());
+      const lines = m[2].trim() ? m[2].split(/\r?\n/) : [];
+      return lines.map(line => {
+        const parts = line.split('\t');
+        const obj = {};
+        cols.forEach((c, i) => obj[c] = clean(parts[i]));
+        return obj;
+      });
+    }
+
+    function detectShift(minJam) {
+      if (!minJam) return 'Shift 1 (Pagi)';
+      const hour = parseInt(minJam.split(':')[0], 10);
+      return hour < 14 ? 'Shift 1 (Pagi)' : 'Shift 2 (Siang)';
+    }
+
+    document.getElementById('sqlInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      document.getElementById('fileName').textContent = `${file.name} (Memproses...)`;
+
+      const text = await file.text();
+      const stores = extractCopy(text, 'm_store');
+      const employees = extractCopy(text, 'm_employee');
+      const tsale = extractCopy(text, 'c_tsale');
+      const cekEod = extractCopy(text, 'cek_eod');
+
+      if (stores.length) {
+        document.getElementById('storeInfo').textContent = `${stores[0].kd_store} • ${stores[0].nama_store}`;
+      }
+
+      const empMap = {};
+      employees.forEach(emp => { empMap[emp.kd_user] = emp.nm_user; });
+
+      const eodSet = new Set(cekEod.map(r => `${r.date_ksr}|${r.kd_ksr}`));
+
+      // Group transactions by (tgl_f, kd_kasir)
+      const groups = {};
+      txByKey = {};
+
+      tsale.forEach(row => {
+        const tgl = row.tgl_f || 'Unknown';
+        const noFak = row.no_fak || '';
+        const kdKasir = noFak.includes('-') ? noFak.split('-')[0] : 'Unknown';
+        const jam = (row.jam_f || '').split(' ').pop() || '';
+        const key = `${tgl}|${kdKasir}`;
+
+        const jum = num(row.jum);
+        const disc = num(row.disc);
+        const trxNet = jum - disc;
+        const hemat = num(row.hemat);
+        const voucher = num(row.voucher);
+        const card = num(row.card);
+        const cashOut = num(row.cash_out);
+        const donasi = num(row.donasi);
+        const cashFisik = num(row.cash) - num(row.kembali);
+
+        if (!groups[key]) {
+          groups[key] = {
+            key,
+            tanggal: tgl,
+            kd_kasir: kdKasir,
+            nama_kasir: empMap[kdKasir] || `Kasir ${kdKasir}`,
+            jml_struk: 0,
+            min_jam: jam,
+            max_jam: jam,
+            trx_net: 0,
+            hemat: 0,
+            voucher: 0,
+            non_tunai: 0,
+            cash_out: 0,
+            donasi: 0,
+            cash_fisik: 0,
+            closed: eodSet.has(key)
+          };
+          txByKey[key] = [];
+        }
+
+        const g = groups[key];
+        g.jml_struk += 1;
+        if (jam && (!g.min_jam || jam < g.min_jam)) g.min_jam = jam;
+        if (jam && (!g.max_jam || jam > g.max_jam)) g.max_jam = jam;
+        g.trx_net += trxNet;
+        g.hemat += hemat;
+        g.voucher += voucher;
+        g.non_tunai += card;
+        g.cash_out += cashOut;
+        g.donasi += donasi;
+        g.cash_fisik += cashFisik;
+
+        txByKey[key].push({
+          no_fak: noFak,
+          jam,
+          trx_net: trxNet,
+          hemat,
+          voucher,
+          non_tunai: card,
+          cash_out: cashOut,
+          donasi
+        });
+      });
+
+      dailyClerkRows = Object.values(groups).map(g => ({
+        ...g,
+        shift: detectShift(g.min_jam)
+      })).sort((a, b) => b.tanggal.localeCompare(a.tanggal) || a.min_jam.localeCompare(b.min_jam));
+
+      // Populate date bounds & cashier dropdown
+      if (dailyClerkRows.length) {
+        const allDates = dailyClerkRows.map(r => r.tanggal).sort();
+        const latestDate = allDates[allDates.length - 1];
+        const earliestDate = allDates[0];
+        document.getElementById('dateFrom').value = earliestDate;
+        document.getElementById('dateTo').value = latestDate;
+      }
+
+      const kasirSel = document.getElementById('kasirFilter');
+      const uniqueKasir = [...new Set(dailyClerkRows.map(r => r.kd_kasir))].sort();
+      kasirSel.innerHTML = `<option value="">Semua Kasir (${uniqueKasir.length})</option>` +
+        uniqueKasir.map(k => `<option value="${k}">${k} - ${empMap[k] || 'Kasir ' + k}</option>`).join('');
+
+      document.getElementById('fileName').textContent = `${file.name} (${tsale.length.toLocaleString('id-ID')} transaksi)`;
+      document.getElementById('btnExportXlsx').disabled = false;
+      document.getElementById('btnPrint').disabled = false;
+      recalcAndRender();
+    });
+
+    function calcSetoran(row, mode) {
+      const base = row.trx_net - row.hemat - row.voucher - row.non_tunai - row.cash_out;
+      return mode === 'minus' ? (base - row.donasi) : (base + row.donasi);
+    }
+
+    function recalcAndRender() {
+      const dFrom = document.getElementById('dateFrom').value;
+      const dTo = document.getElementById('dateTo').value;
+      const kFilter = document.getElementById('kasirFilter').value;
+      const sFilter = document.getElementById('shiftFilter').value;
+      const mode = document.getElementById('donasiMode').value;
+
+      document.getElementById('formulaText').textContent = mode === 'minus'
+        ? 'Total Setoran = Transaksi Net − Hemat Special − Voucher − Non Tunai − Cash Out − Donasi'
+        : 'Total Setoran Laci = Transaksi Net − Hemat Special − Voucher − Non Tunai − Cash Out + Donasi';
+
+      filteredClerkRows = dailyClerkRows.filter(r => {
+        if (dFrom && r.tanggal < dFrom) return false;
+        if (dTo && r.tanggal > dTo) return false;
+        if (kFilter && r.kd_kasir !== kFilter) return false;
+        if (sFilter && r.shift !== sFilter) return false;
+        return true;
+      }).map(r => ({
+        ...r,
+        total_setoran: calcSetoran(r, mode)
+      }));
+
+      // Aggregate KPIs & per-cashier summary
+      let totNet = 0, totHemat = 0, totVoucher = 0, totNonTunai = 0, totCashOut = 0, totDonasi = 0, totSetoran = 0, totFisik = 0, totStruk = 0;
+      const byKasir = {};
+
+      filteredClerkRows.forEach(r => {
+        totNet += r.trx_net;
+        totHemat += r.hemat;
+        totVoucher += r.voucher;
+        totNonTunai += r.non_tunai;
+        totCashOut += r.cash_out;
+        totDonasi += r.donasi;
+        totSetoran += r.total_setoran;
+        totFisik += r.cash_fisik;
+        totStruk += r.jml_struk;
+
+        if (!byKasir[r.kd_kasir]) {
+          byKasir[r.kd_kasir] = {
+            kd_kasir: r.kd_kasir,
+            nama_kasir: r.nama_kasir,
+            hari_kerja: 0,
+            struk: 0,
+            trx_net: 0,
+            non_tunai: 0,
+            setoran: 0
+          };
+        }
+        byKasir[r.kd_kasir].hari_kerja += 1;
+        byKasir[r.kd_kasir].struk += r.jml_struk;
+        byKasir[r.kd_kasir].trx_net += r.trx_net;
+        byKasir[r.kd_kasir].non_tunai += r.non_tunai;
+        byKasir[r.kd_kasir].setoran += r.total_setoran;
+      });
+
+      document.getElementById('kpiNet').textContent = rp(totNet);
+      document.getElementById('kpiStruk').textContent = `${totStruk.toLocaleString('id-ID')} struk`;
+      document.getElementById('kpiHemat').textContent = rp(totHemat);
+      document.getElementById('kpiNonTunai').textContent = rp(totNonTunai);
+      document.getElementById('kpiVoucherOut').textContent = rp(totVoucher + totCashOut);
+      document.getElementById('kpiDonasi').textContent = rp(totDonasi);
+      document.getElementById('kpiSetoran').textContent = rp(totSetoran);
+      document.getElementById('kpiFisikDiff').textContent = `Laci Tunai (Cash-Kembali): ${rp(totFisik)}`;
+      document.getElementById('summaryRangeLabel').textContent = `${dFrom || '-'} s/d ${dTo || '-'}`;
+      document.getElementById('rowCountBadge').textContent = `${filteredClerkRows.length} baris klerk`;
+
+      // Render Kasir Summary Cards
+      const kasirList = Object.values(byKasir).sort((a, b) => b.setoran - a.setoran);
+      const kasirCards = document.getElementById('kasirCards');
+      if (!kasirList.length) {
+        kasirCards.innerHTML = `<div class="text-xs text-slate-500 col-span-full py-4 text-center">Tidak ada data pada rentang filter ini.</div>`;
+      } else {
+        kasirCards.innerHTML = kasirList.map(k => `
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-sky-400">KD: ${k.kd_kasir}</span>
+                <h3 class="font-bold text-sm text-white mt-1">${k.nama_kasir}</h3>
+              </div>
+              <span class="text-[11px] text-slate-400">${k.hari_kerja} shift • ${k.struk} struk</span>
+            </div>
+            <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-baseline justify-between">
+              <span class="text-[11px] text-slate-400">Total Setoran:</span>
+              <span class="text-base font-black font-mono text-emerald-400">${rp(k.setoran)}</span>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Render Daily Klerk Table
+      const tbody = document.getElementById('klerkBody');
+      if (!filteredClerkRows.length) {
+        tbody.innerHTML = `<tr><td colspan="13" class="p-8 text-center text-slate-500">Tidak ada transaksi sesuai filter tanggal/kasir.</td></tr>`;
+      } else {
+        tbody.innerHTML = filteredClerkRows.map(r => `
+          <tr onclick="openDetail('${r.key}')" class="hover:bg-slate-800/60 cursor-pointer transition">
+            <td class="p-2.5 font-mono text-slate-200 whitespace-nowrap">${r.tanggal}</td>
+            <td class="p-2.5 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${r.shift.includes('1') ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'}">${r.shift}</span>
+              <div class="text-[10px] text-slate-500 font-mono mt-0.5">${r.min_jam.slice(0,5)}–${r.max_jam.slice(0,5)}</div>
+            </td>
+            <td class="p-2.5 font-mono font-bold text-sky-400">${r.kd_kasir}</td>
+            <td class="p-2.5 font-semibold text-slate-100 whitespace-nowrap">${r.nama_kasir}</td>
+            <td class="p-2.5 text-center font-mono text-slate-300">${r.jml_struk}</td>
+            <td class="p-2.5 text-right font-mono text-slate-200 whitespace-nowrap">${rp(r.trx_net)}</td>
+            <td class="p-2.5 text-right font-mono text-amber-400 whitespace-nowrap">${rp(r.hemat)}</td>
+            <td class="p-2.5 text-right font-mono text-purple-400 whitespace-nowrap">${rp(r.voucher)}</td>
+            <td class="p-2.5 text-right font-mono text-sky-400 whitespace-nowrap">${rp(r.non_tunai)}</td>
+            <td class="p-2.5 text-right font-mono text-slate-300 whitespace-nowrap">${rp(r.cash_out)}</td>
+            <td class="p-2.5 text-right font-mono text-pink-400 whitespace-nowrap">${rp(r.donasi)}</td>
+            <td class="p-2.5 text-right font-mono font-black text-emerald-400 bg-emerald-950/30 whitespace-nowrap">${rp(r.total_setoran)}</td>
+            <td class="p-2.5 text-center">
+              ${r.closed
+                ? '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">EOD OK</span>'
+                : '<span class="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400">Open</span>'}
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function openDetail(key) {
+      const row = filteredClerkRows.find(r => r.key === key);
+      const txs = txByKey[key] || [];
+      const mode = document.getElementById('donasiMode').value;
+      if (!row) return;
+
+      document.getElementById('modalTitle').textContent = `Rincian Struk • ${row.nama_kasir} (KD: ${row.kd_kasir})`;
+      document.getElementById('modalSub').textContent = `Tanggal: ${row.tanggal} | ${row.shift} (${row.min_jam} - ${row.max_jam}) | Total Setoran: ${rp(row.total_setoran)}`;
+
+      document.getElementById('modalBody').innerHTML = txs.map(t => {
+        const base = t.trx_net - t.hemat - t.voucher - t.non_tunai - t.cash_out;
+        const setoranStruk = mode === 'minus' ? (base - t.donasi) : (base + t.donasi);
+        return `
+          <tr class="hover:bg-slate-800/50">
+            <td class="p-2 font-mono text-sky-400">${t.no_fak}</td>
+            <td class="p-2 font-mono text-slate-400">${t.jam}</td>
+            <td class="p-2 text-right font-mono">${rp(t.trx_net)}</td>
+            <td class="p-2 text-right font-mono text-amber-400">${rp(t.hemat)}</td>
+            <td class="p-2 text-right font-mono text-purple-400">${rp(t.voucher)}</td>
+            <td class="p-2 text-right font-mono text-sky-400">${rp(t.non_tunai)}</td>
+            <td class="p-2 text-right font-mono">${rp(t.cash_out)}</td>
+            <td class="p-2 text-right font-mono text-pink-400">${rp(t.donasi)}</td>
+            <td class="p-2 text-right font-mono font-bold text-emerald-400">${rp(setoranStruk)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const modal = document.getElementById('detailModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    document.getElementById('closeModal').addEventListener('click', () => {
+      const modal = document.getElementById('detailModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+
+    ['dateFrom', 'dateTo', 'kasirFilter', 'shiftFilter', 'donasiMode'].forEach(id => {
+      document.getElementById(id).addEventListener('change', recalcAndRender);
+    });
+
+    document.getElementById('btnExportXlsx').addEventListener('click', () => {
+      const wb = XLSX.utils.book_new();
+      const exportRows = filteredClerkRows.map(r => ({
+        'Tanggal': r.tanggal,
+        'Shift': r.shift,
+        'Jam Transaksi': `${r.min_jam} - ${r.max_jam}`,
+        'Kode Kasir': r.kd_kasir,
+        'Nama Kasir': r.nama_kasir,
+        'Jumlah Struk': r.jml_struk,
+        'Transaksi Net': Math.round(r.trx_net),
+        'Hemat Special': Math.round(r.hemat),
+        'Voucher': Math.round(r.voucher),
+        'Non Tunai': Math.round(r.non_tunai),
+        'Cash Out': Math.round(r.cash_out),
+        'Donasi': Math.round(r.donasi),
+        'Total Setoran': Math.round(r.total_setoran),
+        'Status Closing': r.closed ? 'EOD OK' : 'Open'
+      }));
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      XLSX.utils.book_append_sheet(wb, ws, 'Klerk_Setoran_Kasir');
+      XLSX.writeFile(wb, `Klerk_Setoran_Kasir_${new Date().toISOString().slice(0,10)}.xlsx`);
+    });
+  </script>
+</body>
+</html>
